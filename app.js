@@ -360,7 +360,7 @@ async function showResults(container, survey, { chosen = null, notice = "" } = {
 
   const chart = buildChart(survey, counts, chosen);
   container.replaceChildren(
-    notice ? h("p", { class: "notice", role: "status" }, notice) : null,
+    ...(notice ? [h("p", { class: "notice", role: "status" }, notice)] : []),
     chart);
   animateChart(chart);
 }
@@ -422,13 +422,32 @@ async function renderArchive(closed) {
     return;
   }
   if (ARCHIVE_MODE === "locked" && closed.length) {
-    const cards = closed.map((survey) => h("li", { class: "card archive-card archive-card--locked", "aria-label": "Locked survey" },
-      h("div", { class: "archive-toggle" },
-        h("span", { class: "archive-blur", "aria-hidden": "true" },
+    // Locked = voting is closed for good: lock icon + results behind a "Show results" button.
+    const cards = closed.map((survey) => {
+      const panelId = `archive-panel-${survey.id}`;
+      const panel = h("div", { class: "archive-panel", id: panelId, hidden: true });
+      const label = h("span", {}, "Show results");
+      const button = h("button", { class: "btn btn--ghost results-toggle", type: "button", "aria-expanded": "false", "aria-controls": panelId },
+        label, h("span", { class: "chev", "aria-hidden": "true" }));
+
+      button.addEventListener("click", () => {
+        const opening = button.getAttribute("aria-expanded") !== "true";
+        button.setAttribute("aria-expanded", String(opening));
+        label.textContent = opening ? "Hide results" : "Show results";
+        panel.hidden = !opening;
+        // Re-fetch on every open so the bars animate and a failed load can retry.
+        if (opening) showResults(panel, survey, { chosen: getVote(survey.id)?.index ?? null });
+      });
+
+      return h("li", { class: "card archive-card archive-card--locked" },
+        h("div", { class: "archive-toggle" },
           h("span", { class: "archive-title" }, survey.title),
           h("span", { class: "archive-question" }, survey.question),
-          h("span", { class: "archive-meta" }, `Closed ${fmtDay.format(survey.closesAt)}`)),
-        h("span", { class: "lock", role: "img", "aria-label": "Locked" }, "\u{1F512}"))));
+          h("span", { class: "archive-meta" }, `Closed ${fmtDay.format(survey.closesAt)} · Locked`),
+          h("span", { class: "lock", role: "img", "aria-label": "Locked" }, "\u{1F512}")),
+        h("div", { class: "archive-actions" }, button),
+        panel);
+    });
     archiveListEl.replaceChildren(h("ul", { class: "archive-list" }, ...cards));
     return;
   }
